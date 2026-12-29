@@ -39,6 +39,8 @@
             this.listAccounts = new System.Windows.Forms.ListBox();
             this.timerSteamGuard = new System.Windows.Forms.Timer(this.components);
             this.btnTradeConfirmations = new System.Windows.Forms.Button();
+            this.btnLoginViaQr = new System.Windows.Forms.Button();
+            this.accountButtons = new System.Windows.Forms.TableLayoutPanel();
             this.btnManageEncryption = new System.Windows.Forms.Button();
             this.groupAccount = new System.Windows.Forms.GroupBox();
             this.labelVersion = new System.Windows.Forms.Label();
@@ -70,6 +72,7 @@
             this.panelButtons = new System.Windows.Forms.Panel();
             this.groupBox1.SuspendLayout();
             this.groupAccount.SuspendLayout();
+            this.accountButtons.SuspendLayout();
             this.menuStrip.SuspendLayout();
             this.menuStripTray.SuspendLayout();
             this.panelButtons.SuspendLayout();
@@ -155,16 +158,42 @@
             // 
             // btnTradeConfirmations
             // 
-            this.btnTradeConfirmations.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right)));
+            this.btnTradeConfirmations.Dock = System.Windows.Forms.DockStyle.Fill;
             this.btnTradeConfirmations.Enabled = false;
-            this.btnTradeConfirmations.Location = new System.Drawing.Point(6, 19);
+            this.btnTradeConfirmations.Margin = new System.Windows.Forms.Padding(0, 0, 4, 0);
             this.btnTradeConfirmations.Name = "btnTradeConfirmations";
-            this.btnTradeConfirmations.Size = new System.Drawing.Size(298, 31);
-            this.btnTradeConfirmations.TabIndex = 4;
+            this.btnTradeConfirmations.TabIndex = 0;
             this.btnTradeConfirmations.Text = "View Confirmations";
             this.btnTradeConfirmations.UseVisualStyleBackColor = true;
             this.btnTradeConfirmations.Click += new System.EventHandler(this.btnTradeConfirmations_Click);
-            // 
+            //
+            // btnLoginViaQr
+            //
+            this.btnLoginViaQr.Dock = System.Windows.Forms.DockStyle.Fill;
+            this.btnLoginViaQr.Enabled = false;
+            this.btnLoginViaQr.Margin = new System.Windows.Forms.Padding(4, 0, 0, 0);
+            this.btnLoginViaQr.Name = "btnLoginViaQr";
+            this.btnLoginViaQr.TabIndex = 1;
+            this.btnLoginViaQr.Text = "Sign in with QR";
+            this.btnLoginViaQr.UseVisualStyleBackColor = true;
+            this.btnLoginViaQr.Click += new System.EventHandler(this.btnLoginViaQr_Click);
+            //
+            // accountButtons
+            //
+            this.accountButtons.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top
+            | System.Windows.Forms.AnchorStyles.Left) | System.Windows.Forms.AnchorStyles.Right)));
+            this.accountButtons.ColumnCount = 2;
+            this.accountButtons.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 50F));
+            this.accountButtons.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 50F));
+            this.accountButtons.Controls.Add(this.btnTradeConfirmations, 0, 0);
+            this.accountButtons.Controls.Add(this.btnLoginViaQr, 1, 0);
+            this.accountButtons.Location = new System.Drawing.Point(6, 19);
+            this.accountButtons.Name = "accountButtons";
+            this.accountButtons.RowCount = 1;
+            this.accountButtons.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100F));
+            this.accountButtons.Size = new System.Drawing.Size(298, 31);
+            this.accountButtons.TabIndex = 0;
+            //
             // btnManageEncryption
             // 
             this.btnManageEncryption.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
@@ -180,7 +209,7 @@
             // 
             this.groupAccount.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left) 
             | System.Windows.Forms.AnchorStyles.Right)));
-            this.groupAccount.Controls.Add(this.btnTradeConfirmations);
+            this.groupAccount.Controls.Add(this.accountButtons);
             this.groupAccount.Location = new System.Drawing.Point(12, 155);
             this.groupAccount.Name = "groupAccount";
             this.groupAccount.Size = new System.Drawing.Size(310, 56);
@@ -455,6 +484,7 @@
             this.groupBox1.ResumeLayout(false);
             this.groupBox1.PerformLayout();
             this.groupAccount.ResumeLayout(false);
+            this.accountButtons.ResumeLayout(false);
             this.menuStrip.ResumeLayout(false);
             this.menuStrip.PerformLayout();
             this.menuStripTray.ResumeLayout(false);
@@ -472,6 +502,8 @@
         private System.Windows.Forms.ListBox listAccounts;
         private System.Windows.Forms.Timer timerSteamGuard;
         private System.Windows.Forms.Button btnTradeConfirmations;
+        private System.Windows.Forms.Button btnLoginViaQr;
+        private System.Windows.Forms.TableLayoutPanel accountButtons;
         private System.Windows.Forms.Button btnManageEncryption;
         private System.Windows.Forms.GroupBox groupAccount;
         private System.Windows.Forms.Label labelVersion;
