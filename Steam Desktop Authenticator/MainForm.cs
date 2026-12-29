@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Diagnostics;
+using System.Globalization;
 using System.Windows.Forms;
 using SteamAuth;
 using System.Collections.Generic;
@@ -10,10 +11,10 @@ using System.Threading;
 using System.Drawing;
 using System.Linq;
 
-using ZXing.QrCode;
 using System.Runtime.InteropServices;
-using ZXing.Common;
 using ZXing;
+using ZXing.Common;
+using ZXing.QrCode;
 using ZXing.Windows.Compatibility;
 using System.Threading.Tasks;
 
@@ -32,11 +33,14 @@ namespace Steam_Desktop_Authenticator
         private string passKey = null;
         private bool startSilent = false;
 
-        const int VK_RCONTROL = 0xA3;
-        [DllImport("user32.dll")]
-        private static extern bool GetCursorPos(out Point lpPoint);
+        private const int RightControlKey = 0xA3;
+        private static readonly TimeSpan QrScanTimeout = TimeSpan.FromSeconds(30);
+        private static readonly Regex QrChallengePattern = new Regex(
+            @"\Ahttps://s\.team/q/1/([1-9][0-9]{0,19})\z");
 
-        [DllImport("user32.dll", CharSet = CharSet.Auto)]
+        private CancellationTokenSource qrScanCancellation;
+
+        [DllImport("user32.dll", ExactSpelling = true)]
         private static extern short GetAsyncKeyState(int vKey);
 
         // Forms
@@ -125,6 +129,7 @@ namespace Steam_Desktop_Authenticator
 
         private void MainForm_FormClosing(object sender, FormClosingEventArgs e)
         {
+            qrScanCancellation?.Cancel();
             Application.Exit();
         }
 
@@ -138,64 +143,145 @@ namespace Steam_Desktop_Authenticator
             this.loadAccountsList();
         }
 
-        static async Task WaitForLeftAltKeyPress()
+        private static async Task<bool> WaitForQrHotkeyAsync(CancellationToken cancellationToken)
         {
-            while (true)
-            {
-                if ((GetAsyncKeyState(VK_RCONTROL) & 0x8000) != 0)
-                    break;
+            var elapsed = Stopwatch.StartNew();
+            bool wasPressed = (GetAsyncKeyState(RightControlKey) & 0x8000) != 0;
 
-                await Task.Delay(100);
+            while (elapsed.Elapsed < QrScanTimeout)
+            {
+                await Task.Delay(40, cancellationToken);
+
+                bool isPressed = (GetAsyncKeyState(RightControlKey) & 0x8000) != 0;
+                if (isPressed && !wasPressed)
+                    return true;
+
+                wasPressed = isPressed;
             }
+
+            return false;
+        }
+
+        private static string ReadQrNearCursor()
+        {
+            const int captureSize = 500;
+            Point cursor = Cursor.Position;
+            var captureBounds = new Rectangle(
+                cursor.X - captureSize / 2, cursor.Y - captureSize / 2, captureSize, captureSize);
+            captureBounds.Intersect(Screen.FromPoint(cursor).Bounds);
+            if (captureBounds.Width <= 0 || captureBounds.Height <= 0)
+                return null;
+
+            using var bitmap = new Bitmap(captureBounds.Width, captureBounds.Height);
+            using (Graphics graphics = Graphics.FromImage(bitmap))
+                graphics.CopyFromScreen(captureBounds.Location, Point.Empty, captureBounds.Size);
+
+            var luminanceSource = new BitmapLuminanceSource(bitmap);
+            var binaryBitmap = new BinaryBitmap(new HybridBinarizer(luminanceSource));
+            return new QRCodeReader().decode(binaryBitmap)?.Text;
+        }
+
+        private static bool TryGetQrChallenge(string text, out string challenge)
+        {
+            challenge = null;
+            if (text == null)
+                return false;
+
+            Match match = QrChallengePattern.Match(text);
+            if (!match.Success ||
+                !ulong.TryParse(match.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out _))
+                return false;
+
+            challenge = match.Groups[1].Value;
+            return true;
+        }
+
+        private void UpdateQrLoginButton()
+        {
+            if (qrScanCancellation == null)
+                btnLoginViaQr.Enabled = currentAccount != null && listAccounts.SelectedIndex >= 0;
         }
 
         private async void btnLoginViaQr_Click(object sender, EventArgs e)
         {
-            if (currentAccount == null) return;
-
-            this.btnLoginViaQr.Enabled = false;
-            if (this.manifest.FirstQR)
+            if (qrScanCancellation != null)
             {
-                MessageBox.Show("Move your cursor to Steam QR code and press RIGHT CTRL to sign in", "How to use?", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                this.manifest.FirstQR = false;
-                this.manifest.Save();
+                qrScanCancellation.Cancel();
+                return;
             }
 
-            await WaitForLeftAltKeyPress();
-            this.btnLoginViaQr.Enabled = true;
-            
-            var reader = new QRCodeReader();
-            GetCursorPos(out Point cursorPos);
-            int scanWidth = 500;
-            int scanHeight = 500;
+            SteamGuardAccount account = currentAccount;
+            if (account == null || listAccounts.SelectedIndex < 0)
+                return;
 
-            using (Bitmap bitmap = new Bitmap(scanWidth, scanHeight))
+            using var cancellation = new CancellationTokenSource();
+            qrScanCancellation = cancellation;
+            btnLoginViaQr.Text = "Cancel QR scan";
+
+            try
             {
-                using (Graphics g = Graphics.FromImage(bitmap))
+                if (manifest.FirstQR)
                 {
-                    g.CopyFromScreen(cursorPos.X - scanWidth / 2, cursorPos.Y - scanHeight / 2, 0, 0, bitmap.Size);
+                    MessageBox.Show(this, "Move your cursor over the Steam sign-in QR code and press Right Ctrl.",
+                        "Sign in with QR", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    cancellation.Token.ThrowIfCancellationRequested();
+                    manifest.FirstQR = false;
+                    manifest.Save();
                 }
 
-                var luminanceSource = new BitmapLuminanceSource(bitmap);
-                var binaryBitmap = new BinaryBitmap(new HybridBinarizer(luminanceSource));
-                var result = reader.decode(binaryBitmap);
-
-                if (result == null)
-                    return;
-                
-                string idOfQR = result.Text.Split("/")[5] ?? null;
-                if (idOfQR == null)
+                bool hotkeyPressed = await WaitForQrHotkeyAsync(cancellation.Token);
+                cancellation.Token.ThrowIfCancellationRequested();
+                if (!hotkeyPressed)
                 {
-                    MessageBox.Show("Can't get ID of QR code. You need to position your cursor at the center of the QR code on the Steam login page. If you have the same error again, this method might be deprecated.", "Wrong QR code.", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBox.Show(this, "The QR scan timed out. Start a new scan to try again.",
+                        "Sign in with QR", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
 
-                bool success = await currentAccount.SignInViaQR(idOfQR);
-                if (!success)
-                    MessageBox.Show("Can't log in to account. Your authenticator is not valid or try again later.", "Something wen't wrong!", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                
-                    
+                btnLoginViaQr.Enabled = false;
+                btnLoginViaQr.Text = "Sign in with QR";
+                if (!TryGetQrChallenge(ReadQrNearCursor(), out string challenge))
+                {
+                    MessageBox.Show(this, "Position your cursor over a valid Steam sign-in QR code and try again.",
+                        "Sign in with QR", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
 
+                DialogResult approval = MessageBox.Show(this,
+                    $"Approve this Steam sign-in as {account.AccountName}? Only approve a QR code you opened yourself.",
+                    "Confirm Steam sign-in", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+                cancellation.Token.ThrowIfCancellationRequested();
+
+                if (approval != DialogResult.Yes)
+                    return;
+
+                bool approved = await account.SignInViaQR(challenge);
+                if (!approved && !IsDisposed && !Disposing)
+                {
+                    MessageBox.Show(this, "Steam could not approve this sign-in. Open a new Steam QR code and try again.",
+                        "Sign in with QR", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+            {
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"QR sign-in failed ({ex.GetType().Name}).");
+                if (!IsDisposed && !Disposing)
+                {
+                    MessageBox.Show(this, "Unable to scan or approve the Steam QR code. Please try again.",
+                        "Sign in with QR", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
+            finally
+            {
+                qrScanCancellation = null;
+                if (!IsDisposed && !Disposing)
+                {
+                    btnLoginViaQr.Text = "Sign in with QR";
+                    UpdateQrLoginButton();
+                }
             }
         }
 
@@ -450,13 +536,15 @@ namespace Steam_Desktop_Authenticator
         // Misc UI handlers
         private void listAccounts_SelectedValueChanged(object sender, EventArgs e)
         {
-            for (int i = 0; i < allAccounts.Length; i++)
+            qrScanCancellation?.Cancel();
+            if (listAccounts.SelectedIndex < 0)
             {
-                // Check if index is out of bounds first
-                if (i < 0 || listAccounts.SelectedIndex < 0)
-                    continue;
+                UpdateQrLoginButton();
+                return;
+            }
 
-                SteamGuardAccount account = allAccounts[i];
+            foreach (SteamGuardAccount account in allAccounts)
+            {
                 if (account.AccountName == (string)listAccounts.Items[listAccounts.SelectedIndex])
                 {
                     trayAccountList.Text = account.AccountName;
@@ -465,6 +553,8 @@ namespace Steam_Desktop_Authenticator
                     break;
                 }
             }
+
+            UpdateQrLoginButton();
         }
 
         private void txtAccSearch_TextChanged(object sender, EventArgs e)
@@ -626,6 +716,7 @@ namespace Steam_Desktop_Authenticator
         /// </summary>
         private void loadAccountsList()
         {
+            qrScanCancellation?.Cancel();
             currentAccount = null;
 
             listAccounts.Items.Clear();
@@ -651,7 +742,8 @@ namespace Steam_Desktop_Authenticator
                 listAccounts.Sorted = true;
                 trayAccountList.Sorted = true;
             }
-            menuDeactivateAuthenticator.Enabled = btnTradeConfirmations.Enabled = btnLoginViaQr.Enabled = allAccounts.Length > 0;
+            menuDeactivateAuthenticator.Enabled = btnTradeConfirmations.Enabled = allAccounts.Length > 0;
+            UpdateQrLoginButton();
         }
 
         private void listAccounts_KeyDown(object sender, KeyEventArgs e)
